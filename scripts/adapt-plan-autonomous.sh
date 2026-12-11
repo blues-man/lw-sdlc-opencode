@@ -826,6 +826,25 @@ ln -sfn /app/scripts "${WORK_DIR}/.lightwell-scripts"
 ) &
 SERVE_PID=$!
 cleanup() {
+  # Export the transcript to MLflow BEFORE killing the server: the
+  # export reads the session back over the OpenCode API, so that API
+  # has to still be listening when it runs.
+  #
+  # Hung off the EXIT trap deliberately rather than appended to the end
+  # of the script. There are several exit paths -- plan, apply and tweak
+  # each return early, and a failed agent exits non-zero -- and the run
+  # that went wrong is exactly the one whose transcript you want. The
+  # export never fails the run; see the failure policy in
+  # mlflow_trace.py and the `|| true` below.
+  if [ -n "${SESSION_ID:-}" ] && [ -n "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]; then
+    echo "STAGE mlflow: exporting session transcript to MLflow"
+    python3 /app/scripts/mlflow_trace.py \
+      --session-id "$SESSION_ID" \
+      --base "$BASE" \
+      --agent "${AGENT:-adapt-plan}" \
+      --run-id "${RUN_ID:-}" \
+      --mode "${MODE:-}" || true
+  fi
   kill "$SERVE_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
